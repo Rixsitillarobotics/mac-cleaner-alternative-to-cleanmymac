@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.rinse.mac</string>
+<key>CFBundleName</key><string>Rinse</string>
+<key>CFBundleDisplayName</key><string>Rinse</string>
+<key>CFBundleExecutable</key><string>Rinse</string>
+<key>CFBundleIconFile</key><string>Rinse</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+<key>NSDesktopFolderUsageDescription</key><string>Rinse measures files here to show what uses your disk space.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Rinse measures files here to show what uses your disk space.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Rinse looks for old installers and duplicates here.</string>
+</dict></plist>
