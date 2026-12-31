@@ -38,3 +38,7 @@ Rinse has not been run on a real Mac yet. The scanning, removal and undo code is
 ## Build
 
 `./build.sh` writes `dist/Rinse.app` and `dist/Rinse.zip`. `go test ./...` runs the tests. Set `SIGN_IDENTITY` to sign with your own Developer ID.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
