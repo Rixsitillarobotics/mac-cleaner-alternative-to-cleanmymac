@@ -45,15 +45,25 @@ const sum = (l, f) => l.reduce((a, x) => a + f(x), 0);
 const S = {
   page: 'clean', tab: 'map', info: { disk: { total: 0, free: 0 }, held: [], fullAccess: true, home: '' },
   jobs: {}, data: {}, picked: { clean: new Set(), files: new Set(), apps: new Set() },
-  more: {}, map: null, openApp: null, health: null,
+  more: {}, map: null, app: null, health: null, open: new Set(), drawn: null,
 };
 const short = p => S.info.home && p.startsWith(S.info.home) ? '~' + p.slice(S.info.home.length) : p;
 
 const pages = {
-  clean: { title: 'Clean up', job: 'junk' }, files: { title: 'Files', job: 'files' },
-  apps: { title: 'Apps', job: 'apps' }, startup: { title: 'Startup items', job: 'startup' },
-  health: { title: 'Health' }, held: { title: 'Held items' },
+  clean: { title: 'Clean up', job: 'junk', icon: 'M14 4l6 6M12 6l6 6-7 8H6l-3-3zM9 9l6 6' },
+  files: { title: 'Files', job: 'files', icon: 'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z' },
+  apps: { title: 'Apps', job: 'apps', icon: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z' },
+  startup: { title: 'Startup', job: 'startup', icon: 'M12 3v8M7 6a8 8 0 1010 0' },
+  health: { title: 'Health', icon: 'M3 12h4l3-7 4 14 3-7h4' },
+  held: { title: 'Recently removed', icon: 'M4 5v5h5M4.5 10a8 8 0 11-.5 4' },
 };
+function svg(path, cls) {
+  const NS = 'http://www.w3.org/2000/svg', el = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  el.setAttribute('viewBox', '0 0 24 24'); el.setAttribute('aria-hidden', 'true');
+  if (cls) el.setAttribute('class', cls);
+  p.setAttribute('d', path); el.append(p);
+  return el;
+}
 
 // Every removable item on a page, once each.
 function itemsOn(page) {
@@ -70,44 +80,29 @@ function pickedOn(page) {
 }
 
 // ---- Frame ----
-function drawLedger() {
-  const { total, free } = S.info.disk, held = sum(S.info.held, b => b.size), pick = sum(pickedOn(S.page), i => i.size);
-  const used = Math.max(0, total - free - held - pick);
-  const w = n => ({ width: (total ? n / total * 100 : 0) + '%' });
-  const key = (c, label, n) => h('span', { style: {}, class: 'num' }, label + ' ', h('b', {}, size(n)));
-  const legend = h('div', { class: 'legend' }, key('', 'In use', used), pick > 0 && key('', 'Ticked to remove', pick), held > 0 && key('', 'Held for undo', held), key('', 'Free', free));
-  const colours = ['--used', pick > 0 && '--accent', held > 0 && '--held', '--free'].filter(Boolean);
-  [...legend.children].forEach((el, i) => el.style.setProperty('--c', `var(${colours[i]})`));
-  $('ledger').replaceChildren(h('div', { class: 'bar' }, h('i', { class: 'used', style: w(used) }), h('i', { class: 'pick', style: w(pick) }), h('i', { class: 'held', style: w(held) })), legend);
-}
-
 function drawNav() {
-  const found = {
-    clean: S.data.junk && size(sum([...itemsOn('clean').values()], i => i.size)),
-    apps: S.data.apps && String(S.data.apps.apps.length),
-    startup: S.data.startup && String(S.data.startup.length),
-    held: S.info.held.length ? size(sum(S.info.held, b => b.size)) : '',
-  };
   $('nav').replaceChildren(...Object.entries(pages).map(([id, p]) =>
-    h('button', { 'aria-current': S.page === id && 'page', onclick: () => go(id) }, p.title, h('span', { class: 'num' }, found[id] || ''))));
+    h('button', { 'aria-current': S.page === id && 'page', onclick: () => go(id) }, svg(p.icon), p.title)));
 }
-
+// Clean up has its own Remove button beside the total, so it needs no footer.
 function drawAction() {
-  const l = pickedOn(S.page);
+  const l = S.page === 'clean' ? [] : pickedOn(S.page);
   $('action').hidden = !l.length;
   $('action').replaceChildren(h('span', { class: 'num' }, `${count(l.length, 'item')} ticked, ${size(sum(l, i => i.size))}`),
     h('button', { class: 'primary', onclick: () => confirmRemove(l) }, 'Remove ticked items'));
 }
-const chrome = () => { drawLedger(); drawNav(); drawAction(); };
-
 function draw() {
-  chrome();
-  $('main').replaceChildren(...[views[S.page]()].flat(Infinity).filter(Boolean));
+  const m = $('main'), y = S.drawn === S.page ? m.scrollTop : 0, ly = document.querySelector('.list')?.scrollTop || 0;
+  drawNav(); drawAction();
+  const kids = [views[S.page]()].flat(Infinity).filter(Boolean);
+  m.replaceChildren(kids.length === 1 && kids[0].classList.contains('split') ? kids[0] : h('div', { class: 'page' }, kids));
+  m.scrollTop = y;
+  if (S.drawn === S.page && document.querySelector('.list')) document.querySelector('.list').scrollTop = ly;
+  S.drawn = S.page;
 }
 function go(page) {
   S.page = page;
   draw();
-  $('main').scrollTop = 0;
   if (page === 'startup' && !S.data.startup && !S.jobs.startup) scan('startup');
   if (page === 'health') pollHealth();
 }
@@ -146,7 +141,7 @@ async function scan(kind) {
 function loaded(kind, data) {
   if (kind === 'junk') { data.categories = data.categories || []; S.picked.clean = new Set(data.categories.flatMap(c => c.items).filter(i => i.selected).map(i => i.id)); }
   if (kind === 'files') { S.picked.files = new Set(); S.map = null; loadMap(''); }
-  if (kind === 'apps') { S.picked.apps = new Set(); S.openApp = null; }
+  if (kind === 'apps') { S.picked.apps = new Set(); S.app = null; }
   S.data[kind] = data;
 }
 
@@ -167,13 +162,11 @@ const progress = kind => h('div', { class: 'progress' },
   h('p', { id: 'prog-l', class: 'dim' }, S.jobs[kind].label || ' '),
   kind === 'files' && h('p', { style: { marginTop: '12px' } }, h('button', { onclick: () => api('cancel/files', {}).catch(oops) }, 'Stop')));
 
+const head = (title, text, button) => h('div', { class: 'head' }, h('div', {}, h('h1', {}, title), text && h('p', {}, text)), button);
 function scanPage(kind, title, lead, button, body) {
   const busy = S.jobs[kind], data = S.data[kind];
-  return [
-    h('div', { class: 'head' }, h('div', {}, h('h1', {}, title), h('p', { class: 'lead' }, lead)),
-      data && !busy && h('button', { onclick: () => scan(kind) }, 'Scan again')),
-    busy ? progress(kind) : data ? body(data) : h('button', { class: 'primary', onclick: () => scan(kind) }, button),
-  ];
+  return [head(title, lead, data && !busy && h('button', { onclick: () => scan(kind) }, 'Scan again')),
+    busy ? progress(kind) : data ? body(data) : h('button', { class: 'primary big', onclick: () => scan(kind) }, button)];
 }
 
 const accessNotice = () => !S.info.fullAccess && h('div', { class: 'notice' },
@@ -186,7 +179,7 @@ function toggle(page, ids, on) {
   // Keep the scroll position and focus: update in place.
   document.querySelectorAll('input[data-id]').forEach(b => { b.checked = S.picked[page].has(b.dataset.id); });
   document.querySelectorAll('input[data-group]').forEach(b => syncGroup(b, page));
-  chrome();
+  drawAction(); drawTotal();
 }
 function syncGroup(box, page) {
   const ids = box.dataset.group.split(','), n = ids.filter(i => S.picked[page].has(i)).length;
@@ -213,52 +206,91 @@ function limited(key, list, make, step = 100) {
 }
 
 // ---- Pages ----
-const views = {
-  clean: () => scanPage('junk', 'Clean up',
-    'Finds files that apps can rebuild, tells you what each one is, and ticks only the ones that are safe to lose. Removed items are held for a week so you can put them back.',
-    'Scan for files to clean', d => [accessNotice(),
-      !d.categories.length && h('p', {}, 'Nothing worth removing was found.'),
-      d.categories.map(c => h('section', { class: 'group' },
-        h('div', { class: 'top' }, groupBox('clean', c.items, 'Tick everything in ' + c.title), h('h2', {}, c.title), h('span', { class: 'num' }, size(sum(c.items, i => i.size)))),
-        h('p', { class: 'about' }, c.about), limited('c-' + c.id, c.items, i => row('clean', i), 12)))]),
+const chevron = () => svg('M9 5l7 7-7 7', 'chev');
+const seg = (n, total, colour, cls) => { const i = h('i', { class: cls, style: { flex: `${n / (total || 1)} 1 0` } }); i.style.setProperty('--c', `var(${colour})`); return i; };
 
-  files: () => scanPage('files', 'Files',
-    'Shows where the space in your home folder goes. Files that live only in iCloud are skipped, so scanning never downloads anything.',
+function startPage() {
+  const { total, free } = S.info.disk, held = sum(S.info.held, b => b.size);
+  return h('div', { class: 'start' },
+    h('h1', { class: 'amount' }, `${size(free)} free`),
+    h('p', { class: 'dim', style: { fontSize: '16px' } }, `of ${size(total)} on this Mac`),
+    h('div', { class: 'strip', role: 'img', 'aria-label': `${size(total - free)} in use` }, seg(total - free, total, '--used'), seg(free, total, '--fill')),
+    S.jobs.junk ? progress('junk') : [
+      h('p', { class: 'say' }, 'Rinse looks for files your apps can do without, such as caches and logs. You see everything it finds before anything is removed, and you can put it back for a week afterwards.'),
+      held > 0 && h('p', { class: 'say' }, `${size(held)} you removed earlier is still taking up space. You can delete it for good under Recently removed.`),
+      h('button', { class: 'primary big', onclick: () => scan('junk') }, 'Find files to remove')]);
+}
+function totalBlock() {
+  const cats = S.data.junk.categories, l = pickedOn('clean'), all = sum(cats, c => sum(c.items, i => i.size)), n = sum(l, i => i.size);
+  const parts = cats.flatMap(c => {
+    const t = sum(c.items, i => i.size), on = sum(c.items.filter(i => S.picked.clean.has(i.id)), i => i.size);
+    return [on > 0 && seg(on, all, '--' + c.id), t > on && seg(t - on, all, '--' + c.id, 'off')];
+  });
+  return [h('div', { class: 'sum' },
+    h('div', {}, h('h1', { class: 'amount' }, size(n)), h('p', { class: 'dim' }, `ticked to remove, out of ${size(all)} found`)),
+    h('div', { class: 'do' }, h('button', { onclick: () => scan('junk') }, 'Scan again'),
+      h('button', { class: 'primary big', disabled: !l.length, onclick: () => confirmRemove(pickedOn('clean')) }, 'Remove'))),
+  h('div', { class: 'strip', role: 'img', 'aria-label': 'What was found, by kind. Pale parts are not ticked.' }, parts)];
+}
+function drawTotal() { const t = $('total'); if (t) t.replaceChildren(...totalBlock()); }
+
+function kindRow(c) {
+  const open = S.open.has(c.id);
+  const key = h('span', { class: 'key' });
+  key.style.setProperty('--c', `var(--${c.id})`);
+  return h('section', { class: 'kind' },
+    h('div', { class: 'top' }, groupBox('clean', c.items, 'Tick everything in ' + c.title),
+      h('button', { 'aria-expanded': String(open), onclick: () => { S.open[open ? 'delete' : 'add'](c.id); draw(); } },
+        key, h('span', { class: 'label' }, h('b', {}, c.title), h('span', {}, c.about)), h('span', { class: 'num total' }, size(sum(c.items, i => i.size))), chevron())),
+    open && h('div', { class: 'inside' }, limited('c-' + c.id, c.items, i => row('clean', i), 40)));
+}
+
+const views = {
+  clean: () => {
+    if (!S.data.junk || S.jobs.junk) return startPage();
+    const cats = S.data.junk.categories;
+    if (!cats.length) return [head('Nothing to clean up', 'No caches, logs or old installers worth removing were found.', h('button', { onclick: () => scan('junk') }, 'Scan again')), accessNotice()];
+    return [h('div', { id: 'total', class: 'sticky' }, totalBlock()), accessNotice(), cats.map(kindRow)];
+  },
+
+  files: () => scanPage('files', 'Files', 'See what fills your home folder. Files kept only in iCloud are skipped, so scanning never downloads anything.',
     'Scan my home folder', d => {
       const waste = sum(d.duplicates, g => g.size * (g.items.length - 1));
-      const tabs = { map: 'Disk map', large: `Large files (${d.large.length.toLocaleString()})`, dups: `Duplicates (${size(waste)})`, projects: `Old projects (${d.projects.length})` };
-      return [h('div', { class: 'tabs', role: 'tablist' }, Object.entries(tabs).map(([id, t]) =>
-        h('button', { role: 'tab', 'aria-selected': String(S.tab === id), onclick: () => { S.tab = id; draw(); } }, t))), h('div', {}, fileTabs[S.tab](d))];
+      const tabs = { map: 'Disk map', large: `Large files, ${d.large.length.toLocaleString()}`, dups: `Duplicates, ${size(waste)}`, projects: `Old projects, ${d.projects.length}` };
+      return [h('div', { class: 'seg', role: 'group', 'aria-label': 'View' }, Object.entries(tabs).map(([id, t]) =>
+        h('button', { 'aria-pressed': String(S.tab === id), onclick: () => { S.tab = id; draw(); } }, t))), h('div', {}, fileTabs[S.tab](d))];
     }),
 
-  apps: () => scanPage('apps', 'Apps',
-    'Uninstall an app together with the settings, caches and data it keeps elsewhere on your Mac. Apps that come with macOS are not listed.',
-    'List my apps', d => [
-      d.apps.map(appRow), !d.apps.length && h('p', {}, 'No removable apps were found.'),
-      d.orphans.length > 0 && h('section', { class: 'group', style: { marginTop: '28px' } },
-        h('div', { class: 'top' }, groupBox('apps', d.orphans, 'Tick all leftovers'), h('h2', {}, 'Left behind by apps you no longer have'), h('span', { class: 'num' }, size(sum(d.orphans, i => i.size)))),
-        h('p', { class: 'about' }, 'No app from the same maker is installed, and nothing here has changed for 90 days. Check the names before ticking: command-line tools and apps kept outside the Applications folder can look like leftovers.'),
-        limited('orph', d.orphans, i => row('apps', i), 30))]),
+  apps: () => {
+    const d = S.data.apps;
+    if (!d || S.jobs.apps || !(d.apps.length || d.orphans.length)) return scanPage('apps', 'Apps', 'Uninstall an app together with the settings, caches and data it keeps elsewhere on your Mac.', 'List my apps', () => h('p', {}, 'No removable apps were found.'));
+    const pick = id => () => { S.app = id; draw(); };
+    const chosen = d.apps.find(a => a.id === S.app) || (S.app === 'left' && d.orphans.length ? 'left' : null), shown = chosen || d.apps[0] || 'left';
+    return h('div', { class: 'split' + (chosen ? ' chosen' : '') },
+      h('div', { class: 'list' },
+        d.apps.map(a => h('button', { 'aria-current': String(shown === a), onclick: pick(a.id) }, appIcon(a), h('span', { class: 'what' }, a.name), h('span', { class: 'num' }, size(a.total)))),
+        h('div', { class: 'left' }, d.orphans.length > 0 && h('button', { 'aria-current': String(shown === 'left'), onclick: pick('left') }, h('span', { class: 'what' }, 'Leftovers of removed apps'), h('span', { class: 'num' }, size(sum(d.orphans, i => i.size)))),
+          h('button', { onclick: () => scan('apps') }, 'Scan again'))),
+      h('div', { class: 'detail' }, h('button', { class: 'back', onclick: pick(null) }, 'Back to all apps'), shown === 'left' ? leftovers(d) : appDetail(shown)));
+  },
 
-  startup: () => scanPage('startup', 'Startup items',
-    'Background programs that third-party software starts for you. Turning one off stops it now and at the next login, and you can turn it on again here.',
+  startup: () => scanPage('startup', 'Startup', 'Background programs that other companies’ software starts for you. Switch one off and it stops now and stays off, until you switch it on again.',
     'List startup items', d => [
-      h('div', { class: 'notice' }, h('p', {}, 'Apps that open at login are managed by macOS in System Settings.'), h('button', { onclick: () => api('settings/login', {}).catch(oops) }, 'Open Login Items')),
-      d.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Item', 'Made by', 'Runs for', ''].map(t => h('th', {}, t)))),
-        h('tbody', {}, d.map(startupRow))) : h('p', {}, 'No third-party background items were found.')]),
+      h('div', { class: 'notice' }, h('p', {}, 'Apps that open at login are managed by macOS itself.'), h('button', { onclick: () => api('settings/login', {}).catch(oops) }, 'Open Login Items')),
+      d.length ? d.map(startupRow) : h('p', {}, 'No background programs from other companies were found.')]),
 
-  health: () => [h('h1', {}, 'Health'), h('p', { class: 'lead' }, 'How your Mac is doing right now.'), S.health ? healthBody(S.health) : h('p', {}, 'Reading…')],
+  health: () => [head('Health', 'How your Mac is doing right now, updated every five seconds.'), S.health ? healthBody(S.health) : h('p', {}, 'Reading…')],
 
-  held: () => [h('h1', {}, 'Held items'),
-    h('p', { class: 'lead' }, 'Removed items wait here for seven days and still take up space. Put them back if something misbehaves, or delete them now to get the space straight away.'),
-    !S.info.held.length && h('p', {}, 'Nothing is being held.'),
-    S.info.held.map(b => h('section', { class: 'group' },
-      h('div', { class: 'top' }, h('h2', {}, `${count(b.entries.length, 'item')}, ${size(b.size)}`),
-        h('button', { onclick: () => restore(b.id) }, 'Put back'), h('button', { onclick: () => purge(b) }, 'Delete now')),
-      h('p', { class: 'dim' }, `Removed ${ago(b.at)}. Deleted automatically after ${new Date(b.expires).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}.`),
-      limited('h-' + b.id, b.entries, e => h('div', { class: 'row', style: { paddingLeft: '0' } }, h('div', { class: 'what' }, h('div', { class: 'name' }, e.name), h('div', { class: 'path', title: e.original }, short(e.original))), h('span', { class: 'num size' }, size(e.size))), 8)))],
+  held: () => [head('Recently removed', 'Items wait here for seven days and still take up space. Put them back if something misbehaves, or delete them to get the space now.'),
+    !S.info.held.length && h('p', {}, 'Nothing is waiting here.'),
+    S.info.held.map(b => h('section', { class: 'set' },
+      h('div', { class: 'item' }, h('div', {}, h('h2', {}, `${size(b.size)}, ${count(b.entries.length, 'item')}`),
+        h('p', { class: 'dim' }, `Removed ${ago(b.at)}. Deleted for good after ${new Date(b.expires).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}.`)),
+      h('button', { onclick: () => purge(b) }, 'Delete now'), h('button', { class: 'primary', onclick: () => restore(b.id) }, 'Put back')),
+      limited('h-' + b.id, b.entries, e => h('div', { class: 'row' }, h('div', { class: 'what' }, h('div', { class: 'name' }, e.name), h('div', { class: 'path', title: e.original }, short(e.original))), h('span', { class: 'num size' }, size(e.size))), 8)))],
 };
 
+const legendKey = (c, t) => { const e = h('span', {}, t); e.style.setProperty('--c', `var(${c})`); return e; };
 const fileTabs = {
   map: () => {
     const m = S.map;
@@ -266,75 +298,79 @@ const fileTabs = {
     const parts = m.path ? m.path.split('/') : [];
     return [h('div', { class: 'crumbs' },
       ['Home', ...parts].map((p, i, a) => [i > 0 && h('span', { class: 'dim', 'aria-hidden': 'true' }, '/'),
-        i === a.length - 1 ? h('span', {}, p) : h('button', { class: 'link', onclick: () => loadMap(parts.slice(0, i).join('/')) }, p)]),
-      h('span', { class: 'num dim', style: { marginLeft: 'auto', fontWeight: '400' } }, `${size(m.size)} in ${count(m.files, 'file')}`)),
+        i === a.length - 1 ? h('b', {}, p) : h('button', { class: 'link', onclick: () => loadMap(parts.slice(0, i).join('/')) }, p)]),
+      h('span', { class: 'num' }, `${size(m.size)} in ${count(m.files, 'file')}`)),
     treemap(m),
-    h('p', { class: 'dim', style: { marginTop: '8px' } }, 'Click a folder to look inside it, or a file to show it in Finder.')];
+    h('div', { class: 'keys' }, legendKey('--folder', 'Folder, click to look inside'), legendKey('--file', 'File, click to show in Finder'), m.entries.some(e => e.kind === 'rest') && legendKey('--rest', 'Everything smaller'))];
   },
-  large: d => [h('p', { class: 'lead' }, 'Files of 50 MB or more, outside your Library and photo library.'),
+  large: d => [h('p', { class: 'say' }, 'Files of 50 MB or more, outside your Library and photo library.'),
     d.large.length ? limited('large', d.large, i => row('files', i)) : h('p', {}, 'No files that large were found.')],
-  dups: d => [h('p', { class: 'lead' }, 'Files of 1 MB or more whose contents match exactly. Rinse always keeps at least one copy in each set. Copies made with Finder on the same disk may already share space, so you can get back less than shown.'),
-    d.duplicates.length ? [h('p', { style: { marginBottom: '14px' } }, h('button', { onclick: () => toggle('files', d.duplicates.flatMap(g => g.items.slice(1).map(i => i.id)), true) }, 'Tick every extra copy')),
-      limited('dups', d.duplicates, g => h('section', { class: 'group' }, h('div', { class: 'top' }, h('h2', {}, g.items[0].name), h('span', { class: 'num' }, `${g.items.length} copies, ${size(g.size)} each`)), g.items.map((i, n) => row('files', i, { keep: n === 0 }))), 40)]
+  dups: d => [h('p', { class: 'say' }, 'Files of 1 MB or more with exactly the same contents. At least one copy is always kept. Copies made in Finder may already share space, so you can get back less than shown.'),
+    d.duplicates.length ? [h('p', { style: { marginBottom: '20px' } }, h('button', { onclick: () => toggle('files', d.duplicates.flatMap(g => g.items.slice(1).map(i => i.id)), true) }, 'Tick every extra copy')),
+      limited('dups', d.duplicates, g => h('section', { class: 'set' }, h('div', { class: 'top' }, h('h2', {}, g.items[0].name), h('span', { class: 'num dim' }, `${g.items.length} copies, ${size(g.size)} each`)), g.items.map((i, n) => row('files', i, { keep: n === 0 }))), 40)]
       : h('p', {}, 'No duplicates were found.')],
-  projects: d => [h('p', { class: 'lead' }, 'Downloaded packages and build output in projects whose own files have not changed for 60 days. Your source code is not touched.'),
+  projects: d => [h('p', { class: 'say' }, 'Downloaded packages and build output in projects you have not changed for 60 days. Your source code is not touched.'),
     d.projects.length ? limited('proj', d.projects, i => row('files', i)) : h('p', {}, 'No old project folders were found.')],
 };
 
-function appRow(a) {
-  const open = S.openApp === a.id;
-  const facts = [a.version && 'Version ' + a.version, a.lastUsed ? 'Last opened ' + ago(a.lastUsed) : '', a.running ? 'Open now' : ''].filter(Boolean).join(', ');
-  const box = h('div', { class: 'app' },
-    h('button', { 'aria-expanded': String(open), onclick: () => { S.openApp = open ? null : a.id; draw(); } },
-      a.icon ? h('img', { src: a.icon, alt: '' }) : h('span', { class: 'noicon', 'aria-hidden': 'true' }, a.name[0]),
-      h('span', { class: 'what' }, h('div', {}, a.name), h('div', { class: 'dim', style: { fontSize: '12.5px' } }, facts)),
-      h('span', { class: 'num' }, size(a.total))));
-  if (!open) return box;
+const appIcon = (a, big) => a.icon ? h('img', { class: 'icon' + (big ? ' large' : ''), src: a.icon, alt: '' }) : h('span', { class: 'icon' + (big ? ' large' : ''), 'aria-hidden': 'true' }, a.name[0]);
+const leftovers = d => [head('Leftovers of removed apps', 'No app from the same maker is installed, and nothing here has changed for 90 days. Check the names before ticking: command-line tools and apps kept outside Applications can look like leftovers.'),
+  h('label', { class: 'row' }, groupBox('apps', d.orphans, 'Tick all leftovers'), 'Tick all'), limited('orph', d.orphans, i => row('apps', i), 30)];
+
+function appDetail(a) {
   a.pick = a.pick || new Set(a.extras.filter(x => x.selected).map(x => x.id));
-  const go = h('button', { class: 'primary', disabled: a.running, onclick: () => confirmRemove([a, ...a.extras.filter(x => a.pick.has(x.id))], 'Uninstall ' + a.name) });
-  const label = () => { go.textContent = `Uninstall ${a.name} (${size(a.size + sum(a.extras.filter(x => a.pick.has(x.id)), x => x.size))})`; };
+  const chosen = () => a.extras.filter(x => a.pick.has(x.id));
+  const facts = [a.version && 'Version ' + a.version, a.lastUsed && 'last opened ' + ago(a.lastUsed)].filter(Boolean).join(', ');
+  const amount = h('p', { class: 'num dim' });
+  const label = () => { amount.textContent = `Frees ${size(a.size + sum(chosen(), x => x.size))}`; };
   label();
-  box.append(h('div', { class: 'open' },
-    h('div', { class: 'row' }, h('div', { class: 'what' }, 'The app itself', h('div', { class: 'path' }, short(a.path))), reveal(a.path), h('span', { class: 'num size' }, size(a.size))),
-    a.extras.map(x => h('label', { class: 'row' },
-      h('input', { type: 'checkbox', checked: a.pick.has(x.id), onchange: e => { a.pick[e.target.checked ? 'add' : 'delete'](x.id); label(); } }),
-      h('div', { class: 'what' }, h('div', { class: 'path', title: x.path }, short(x.path)), x.warning && h('div', { class: 'why warn' }, x.warning)), reveal(x.path), h('span', { class: 'num size' }, size(x.size)))),
-    h('div', { class: 'do' }, go, a.running && h('span', { class: 'warn' }, `Quit ${a.name} first, then scan again.`))));
-  return box;
+  return [h('div', { class: 'who' }, appIcon(a, true), h('div', {}, h('h1', {}, a.name), facts && h('p', { class: 'dim' }, facts), amount),
+    h('button', { class: 'primary big', disabled: a.running, onclick: () => confirmRemove([a, ...chosen()], 'Uninstall ' + a.name) }, 'Uninstall')),
+  a.running && h('div', { class: 'notice' }, h('p', {}, `${a.name} is open. Quit it, then scan again.`), h('button', { onclick: () => scan('apps') }, 'Scan again')),
+  h('h2', { style: { margin: '0 8px 6px' } }, 'What will be removed'),
+  h('div', { class: 'row' }, h('input', { type: 'checkbox', checked: true, disabled: true, 'aria-label': 'The app itself' }), h('div', { class: 'what' }, h('div', { class: 'name' }, 'The app itself'), h('div', { class: 'path' }, short(a.path))), h('span', { class: 'num size' }, size(a.size))),
+  a.extras.map(x => h('label', { class: 'row' },
+    h('input', { type: 'checkbox', checked: a.pick.has(x.id), onchange: e => { a.pick[e.target.checked ? 'add' : 'delete'](x.id); label(); } }),
+    h('div', { class: 'what' }, h('div', { class: 'name' }, placeName(x.path)), h('div', { class: 'path', title: x.path }, short(x.path)), x.warning && h('div', { class: 'why warn' }, x.warning)), reveal(x.path), h('span', { class: 'num size' }, size(x.size))))];
+}
+// Library folder names mean little to most people, so say what they hold.
+function placeName(p) {
+  const f = p.slice(S.info.home.length).split('/')[2];
+  return { 'Application Support': 'App data', Caches: 'Cache', Containers: 'App data', 'Group Containers': 'Data shared between its apps', Preferences: 'Settings', 'Saved Application State': 'Open windows from last time', HTTPStorages: 'Web data', WebKit: 'Web data', Cookies: 'Cookies', Logs: 'Logs', LaunchAgents: 'Startup item', 'Application Scripts': 'Scripts' }[f] || f;
 }
 
 function startupRow(s) {
-  const maker = s.missing ? h('span', { class: 'warn' }, 'Program is missing') : s.signer === 'none' ? h('span', { class: 'warn' }, 'Unsigned') : s.signer || 'Unknown';
-  return h('tr', {}, h('td', {}, h('div', {}, s.label), h('div', { class: 'dim', style: { fontSize: '12px' } }, short(s.program || s.path)),
-    s.missing && h('div', { class: 'dim', style: { fontSize: '12.5px' } }, 'The app it belonged to is gone, so this does nothing useful.')),
-  h('td', {}, maker), h('td', {}, { you: 'You', everyone: 'All users', system: 'The system' }[s.scope]),
-  h('td', { class: 'r' }, s.canSet ? h('button', { onclick: async e => {
+  const maker = s.signer === 'none' ? h('span', { class: 'warn' }, 'Not signed, so its maker cannot be confirmed.') : s.signer ? 'Made by ' + s.signer + '.' : '';
+  return h('div', { class: 'item' }, h('div', {}, h('h2', {}, s.label),
+    s.missing ? h('p', { class: 'warn' }, 'The app it belonged to is gone, so this no longer does anything.') : h('p', {}, maker),
+    h('p', { class: 'dim' }, short(s.program || s.path))),
+  s.canSet ? h('button', { class: 'switch', role: 'switch', 'aria-checked': String(s.enabled), 'aria-label': s.label, onclick: async e => {
     e.target.disabled = true;
     try { await api('startup', { id: s.id, on: !s.enabled }); toast(`${s.label} is ${s.enabled ? 'off' : 'on'}.`); await scan('startup'); } catch (x) { oops(x); draw(); }
-  } }, s.enabled ? 'Turn off' : 'Turn on') : h('span', { class: 'dim' }, s.enabled ? 'Needs an administrator' : 'Off')));
+  } }) : h('span', { class: 'dim' }, 'Needs an administrator'));
 }
 
 function healthBody(x) {
-  const p = { 1: ['Normal', 'Your Mac has enough memory for what is open.'], 2: ['Under pressure', 'Closing one of the apps below would help.'], 4: ['Critical', 'Your Mac is short of memory. Close one of the apps below.'] }[x.pressure];
-  const fact = (k, v, note) => [h('dt', {}, k), h('dd', {}, v, note && h('p', {}, note))];
-  const up = Math.floor((Date.now() - new Date(x.boot)) / 864e5);
-  return [h('dl', { class: 'facts' },
-    fact('Disk', `${size(x.disk.free)} free of ${size(x.disk.total)}`, x.disk.free / x.disk.total < .1 && 'Less than a tenth is free. macOS needs room for updates and memory swap.'),
-    x.memTotal > 0 && fact('Memory', `${p ? p[0] + ', ' : ''}${size(x.memUsed)} in use of ${Math.round(x.memTotal / 2 ** 30)} GB`, p && p[1]),
-    x.swapUsed > 0 && fact('Swap', size(x.swapUsed)),
-    x.cores > 0 && fact('Processor', `${Math.min(100, Math.round(x.load / x.cores * 100))}% busy over the last minute`),
-    x.hasBattery && fact('Battery', `${x.capacity ? x.capacity + '% of its original capacity, ' : ''}${count(x.cycles, 'charge cycle')}`, x.capacity > 0 && x.capacity < 80 && 'Below 80%, Apple recommends service.'),
-    new Date(x.boot).getFullYear() > 2000 && fact('Running since', up < 1 ? 'today' : count(up, 'day') + ' ago', up > 30 && 'A restart clears many slowdowns.')),
-  h('h2', {}, 'Using the most memory'),
-  h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'App'), h('th', { class: 'r' }, 'Processor'), h('th', { class: 'r' }, 'Memory'))),
-    h('tbody', {}, x.procs.map(q => h('tr', {}, h('td', {}, q.name), h('td', { class: 'r num' }, q.cpu.toFixed(1) + '%'), h('td', { class: 'r num' }, size(q.mem)))))),
-  h('p', { class: 'dim', style: { marginTop: '16px', maxWidth: '68ch' } }, 'Rinse has no “free up memory” button. macOS already gives idle memory to whichever app asks, and forcing it empty makes apps reload what they had.')];
+  const p = { 1: 'There is enough for everything that is open.', 2: 'Memory is getting short. Closing an app below would help.', 4: 'Your Mac is short of memory. Close one of the apps below.' }[x.pressure];
+  const gauge = (name, share, text, note) => h('section', { class: 'gauge' }, h('h2', {}, name), h('p', {}, text),
+    share !== null && h('div', { class: 'meter' }, h('i', { style: { width: Math.min(100, share * 100) + '%' } })), note && h('p', { class: 'dim' }, note));
+  const up = Math.floor((Date.now() - new Date(x.boot)) / 864e5), busy = Math.min(1, x.load / (x.cores || 1));
+  return [
+    gauge('Disk', 1 - x.disk.free / (x.disk.total || 1), `${size(x.disk.free)} free of ${size(x.disk.total)}`, x.disk.free / x.disk.total < .1 && 'Less than a tenth is free. macOS needs room for updates and memory swap.'),
+    x.memTotal > 0 && gauge('Memory', x.memUsed / x.memTotal, `${size(x.memUsed)} in use of ${Math.round(x.memTotal / 2 ** 30)} GB${x.swapUsed > 0 ? `, plus ${size(x.swapUsed)} swapped to disk` : ''}`, p),
+    x.cores > 0 && gauge('Processor', busy, `${Math.round(busy * 100)}% busy over the last minute`),
+    x.hasBattery && gauge('Battery', x.capacity ? x.capacity / 100 : null, `${x.capacity ? `Holds ${x.capacity}% of what it did when new, after ` : ''}${count(x.cycles, 'charge cycle')}`, x.capacity > 0 && x.capacity < 80 && 'Below 80%, Apple recommends service.'),
+    new Date(x.boot).getFullYear() > 2000 && gauge('Last restart', null, up < 1 ? 'Today' : count(up, 'day') + ' ago', up > 30 && 'A restart clears many slowdowns.'),
+    h('h2', { style: { marginTop: '28px' } }, 'Using the most memory'),
+    h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'App'), h('th', { class: 'r' }, 'Processor'), h('th', { class: 'r' }, 'Memory'))),
+      h('tbody', {}, x.procs.map(q => h('tr', {}, h('td', {}, q.name), h('td', { class: 'r num' }, q.cpu.toFixed(1) + '%'), h('td', { class: 'r num' }, size(q.mem)))))),
+    h('p', { class: 'dim', style: { marginTop: '16px', maxWidth: '68ch' } }, 'Rinse has no “free up memory” button. macOS already gives idle memory to whichever app asks, and forcing it empty makes apps reload what they had.')];
 }
 async function pollHealth() {
   if (pollHealth.on) return;
   pollHealth.on = true;
   while (S.page === 'health') {
-    try { S.health = await api('health'); if (S.page === 'health') { const y = $('main').scrollTop; draw(); $('main').scrollTop = y; } } catch (e) { oops(e); }
+    try { S.health = await api('health'); if (S.page === 'health') { draw(); } } catch (e) { oops(e); }
     await new Promise(r => setTimeout(r, 5000));
   }
   pollHealth.on = false;
@@ -369,14 +405,14 @@ function squarify(list, x, y, w, ht) {
 }
 function treemap(m) {
   const list = m.entries.filter(e => e.size > 0).sort((a, b) => b.size - a.size), box = h('div', { class: 'map' });
-  const W = Math.min(940, $('main').clientWidth - (innerWidth > 700 ? 56 : 32)), H = innerWidth > 700 ? 440 : 380;
+  const W = Math.min(800, $('main').clientWidth - (innerWidth > 700 ? 60 : 36)), H = 430;
   if (!list.length) return h('p', {}, 'This folder is empty.');
   for (const r of squarify(list, 0, 0, W, H)) {
-    const share = r.e.size / m.size, dir = r.e.kind === 'dir', path = (m.path ? m.path + '/' : '') + r.e.name;
-    const shade = r.e.kind === 'rest' ? 4 : share > .2 ? 1 : share > .06 ? 2 : 3;
+    const dir = r.e.kind === 'dir', path = (m.path ? m.path + '/' : '') + r.e.name;
     box.append(h('button', {
+      class: r.e.kind,
       title: `${r.e.name}, ${size(r.e.size)}`, 'aria-label': `${r.e.name}, ${size(r.e.size)}`,
-      style: { left: r.x / W * 100 + '%', top: r.y + 'px', width: r.w / W * 100 + '%', height: r.h + 'px', background: `var(--m${shade})`, padding: r.w < 40 || r.h < 24 ? '0' : '' },
+      style: { left: r.x / W * 100 + '%', top: r.y + 'px', width: r.w / W * 100 + '%', height: r.h + 'px', padding: r.w < 40 || r.h < 24 ? '0' : '' },
       onclick: () => dir ? loadMap(path) : r.e.kind === 'file' && api('reveal', { path }).catch(() => toast('Finder could not show that file.')),
     }, r.w > 54 && r.h > 24 && h('b', {}, r.e.name), r.w > 54 && r.h > 42 && h('span', { class: 'num' }, size(r.e.size))));
   }
@@ -393,7 +429,7 @@ function confirmRemove(items, title) {
     try { finish(await api('remove', { ids: items.map(i => i.id), now }), items); d.close(); } catch (e) { d.close(); oops(e); refresh(); }
   } }, 'Remove');
   d.replaceChildren(h('h1', {}, title || `Remove ${count(items.length, 'item')}, ${size(total)}`),
-    ...(rest.length ? [radio('hold', true, 'Hold for seven days', 'You can put everything back. The space is freed when the week is up, or sooner if you say so.'),
+    ...(rest.length ? [radio('hold', true, 'Keep for seven days', 'You can put everything back from Recently removed. The space is freed after the week, or whenever you choose.'),
       radio('now', false, 'Delete now', 'Frees the space straight away. This cannot be undone.')] : []),
     final.length ? h('p', { class: 'warn' }, `${count(final.length, 'item')} from the Trash will be deleted for good.`) : '',
     h('div', { class: 'do' }, h('button', { onclick: () => d.close() }, 'Cancel'), button));
@@ -415,7 +451,7 @@ async function refresh() { try { S.info = await api('state'); } catch (e) { oops
 async function finish(r, items) {
   forget(r.removed);
   await refresh();
-  const said = [r.held && `${size(r.held)} is held for seven days.`, r.freed && `${size(r.freed)} was deleted.`].filter(Boolean).join(' ') || 'Nothing was removed.';
+  const said = [r.held && `${size(r.held)} is in Recently removed for seven days.`, r.freed && `${size(r.freed)} was deleted.`].filter(Boolean).join(' ') || 'Nothing was removed.';
   if (r.batch) toast(said, 'Undo', () => restore(r.batch)); else toast(said);
   if (r.failed.length) {
     const d = $('dialog');
@@ -432,7 +468,7 @@ async function restore(id) {
     // Old results no longer match the disk.
     S.data = { startup: S.data.startup }; Object.values(S.picked).forEach(s => s.clear());
     await refresh();
-    toast(r.failed.length ? `${count(r.failed.length, 'item')} could not be put back and is still held.` : `${count(r.removed.length, 'item')} put back.`);
+    toast(r.failed.length ? `${count(r.failed.length, 'item')} could not be put back and is still in Recently removed.` : `${count(r.removed.length, 'item')} put back.`);
   } catch (e) { oops(e); }
 }
 function purge(b) {
@@ -447,5 +483,5 @@ function purge(b) {
 
 let resizing;
 addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(() => S.page === 'files' && S.tab === 'map' && S.map && draw(), 150); });
-setInterval(() => api('state').then(i => { S.info = i; drawLedger(); }).catch(() => {}), 60000);
+setInterval(() => api('state').then(i => { S.info = i; }).catch(() => {}), 60000);
 refresh();

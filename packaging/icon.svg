@@ -1,3 +1,3 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><clipPath id="c"><circle cx="512" cy="512" r="268"/></clipPath></defs>
-<rect x="100" y="100" width="824" height="824" rx="186" fill="#0b6e75"/><circle cx="512" cy="512" r="300" fill="#f3f6f7"/>
-<g clip-path="url(#c)"><rect x="200" y="200" width="624" height="624" fill="#cfdde0"/><path d="M200 540c80-60 150-60 230 0s160 60 230 0 110-50 170-20v320H200z" fill="#2b9aa0"/></g></svg>
+<rect x="100" y="100" width="824" height="824" rx="186" fill="#0a62d6"/><circle cx="512" cy="512" r="300" fill="#ffffff"/>
+<g clip-path="url(#c)"><rect x="200" y="200" width="624" height="624" fill="#d8e6f8"/><path d="M200 540c80-60 150-60 230 0s160 60 230 0 110-50 170-20v320H200z" fill="#5aa2f0"/></g></svg>

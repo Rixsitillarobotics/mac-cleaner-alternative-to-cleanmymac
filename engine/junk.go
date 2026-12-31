@@ -26,12 +26,12 @@ type rule struct {
 const day = 24 * time.Hour
 
 var categories = []Category{
-	{ID: "apps", Title: "App caches", About: "Copies apps keep to load faster. They are rebuilt when the app next needs them, so the first launch afterwards may be slower."},
-	{ID: "browsers", Title: "Browser caches", About: "Saved copies of web pages and images. Your history, passwords, bookmarks and logins are not touched."},
+	{ID: "apps", Title: "App caches", About: "Copies that help apps load faster. Apps rebuild them, so the next launch may be slower."},
+	{ID: "browsers", Title: "Browser caches", About: "Saved web pages and images. History, passwords and logins are not touched."},
 	{ID: "logs", Title: "Logs", About: "Diagnostic text that apps write. Useful only if you are chasing a problem with one of them."},
-	{ID: "dev", Title: "Developer files", About: "Build output and downloaded packages. Tools rebuild or download them again, which needs time and a connection."},
+	{ID: "dev", Title: "Developer files", About: "Build output and downloaded packages. Your tools rebuild or download them again."},
 	{ID: "review", Title: "Worth a look", About: "These can be large, but some may not be replaceable. Nothing here is ticked for you."},
-	{ID: "trash", Title: "Trash", About: "Already in your Trash. Removing these is final and they cannot be held for undo."},
+	{ID: "trash", Title: "Trash", About: "Already in your Trash. Removing these is final and cannot be undone."},
 }
 
 var rules = []rule{

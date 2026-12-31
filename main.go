@@ -13,7 +13,7 @@ import (
 	"rinse/engine"
 )
 
-var version = "0.1.0"
+var version = "0.2.0"
 
 func init() { runtime.LockOSThread() } // AppKit must run on the first thread
 

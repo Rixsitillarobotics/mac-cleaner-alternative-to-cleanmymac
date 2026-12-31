@@ -18,7 +18,7 @@ Rinse has not been run on a real Mac yet. The scanning, removal and undo code is
 - **Apps**: uninstall with leftovers, and find leftovers of apps already gone.
 - **Startup items**: see who made each background program and turn it off.
 - **Health**: disk, memory, battery, and what is using memory.
-- **Held items**: removed items wait seven days and can be put back.
+- **Recently removed**: removed items wait seven days and can be put back.
 
 `Rinse.app/Contents/MacOS/Rinse -report` prints the clean-up list in Terminal and changes nothing. `-browser` opens the interface in your browser instead of a window.
 
